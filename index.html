@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Phantom Noir</title>
+<meta name="claude:search" content="Phantom Noir est un assistant vocal personnel en français, façon Jarvis. On appuie sur le micro et on dit une commande : ouvrir WhatsApp ou YouTube, chercher sur Google, appeler un numéro, donner l’heure. Interface sombre violette, installable sur le téléphone comme une application.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050507">
+<link rel="manifest" href="manifest.json">
+<style>
+:root{--bg:#050507;--card:#0e0e14;--fg:#f2f2f7;--mut:#8b8b9c;--ac:#8b5cf6;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;min-height:100%;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;align-items:center}
+main{width:100%;max-width:520px;box-sizing:border-box;padding:20px 18px;display:flex;flex-direction:column;gap:14px;min-height:100vh}
+h1{margin:8px 0 0;text-align:center;font-size:24px;letter-spacing:6px;font-weight:800}
+#status{text-align:center;color:var(--mut);font-size:14px}
+#log{flex:1;min-height:180px;max-height:46vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.msg{padding:10px 14px;border-radius:14px;max-width:85%;line-height:1.4;font-size:15px}
+.me{align-self:flex-end;background:#1b1b27}
+.pn{align-self:flex-start;background:var(--card);border:1px solid #2a2342;color:#cbb8ff}
+.open{align-self:flex-start;background:var(--ac);color:#fff;border:0;border-radius:12px;padding:9px 16px;font-size:14px}
+#heard{text-align:center;color:var(--mut);min-height:22px;font-size:15px}
+#mic{align-self:center;width:112px;height:112px;border-radius:50%;background:var(--card);border:2px solid var(--ac);color:var(--ac);font-size:44px;box-shadow:0 0 22px #8b5cf655;transition:all .25s}
+#mic.on{width:128px;height:128px;box-shadow:0 0 48px 8px #8b5cf6aa;animation:p 1s infinite}
+@keyframes p{50%{box-shadow:0 0 64px 14px #8b5cf6cc}}
+.row{display:flex;gap:8px}
+input{flex:1;min-width:0;background:var(--card);border:1px solid #2a2342;border-radius:12px;color:var(--fg);padding:12px;font-size:15px}
+.row button{background:var(--ac);color:#fff;border:0;border-radius:12px;padding:0 16px;font-size:15px}
+.hint{color:var(--mut);font-size:12.5px;text-align:center;line-height:1.5}
+#install{display:none;align-self:center;background:none;border:1px solid var(--ac);color:var(--ac);border-radius:12px;padding:9px 16px;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+  <h1>PHANTOM NOIR</h1>
+  <div id="status">En veille</div>
+  <div id="log"></div>
+  <div id="heard"></div>
+  <button id="mic" aria-label="Parler">🎙️</button>
+  <div class="row"><input id="txt" placeholder="Ou écris ta commande…" autocomplete="off"><button id="send">OK</button></div>
+  <button id="install">📲 Installer l’application</button>
+  <div class="hint">Essaie : « ouvre WhatsApp » · « cherche météo Diffa » · « quelle heure est-il »<br>Micro : Chrome sur Android recommandé.</div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const log = $("#log"), heard = $("#heard"), mic = $("#mic"), st = $("#status");
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+
+const apps = {
+  whatsapp: "whatsapp://", youtube: "vnd.youtube://", facebook: "fb://",
+  telegram: "tg://", instagram: "instagram://", tiktok: "snssdk1233://",
+  maps: "geo:0,0?q=", carte: "geo:0,0?q="
+};
+
+function add(who, t) {
+  const d = document.createElement("div");
+  d.className = "msg " + who; d.textContent = t;
+  log.appendChild(d); log.scrollTop = log.scrollHeight;
+}
+function say(t) {
+  add("pn", t);
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(t); u.lang = "fr-FR";
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+function act(url) {
+  const b = document.createElement("button");
+  b.className = "open"; b.textContent = "Ouvrir";
+  b.onclick = () => { window.location.href = url; };
+  log.appendChild(b); log.scrollTop = log.scrollHeight;
+  setTimeout(() => { window.location.href = url; }, 900);
+}
+function ui() {
+  mic.classList.toggle("on", listening);
+  st.textContent = listening ? "À l’écoute…" : "En veille";
+}
+
+function handle(raw) {
+  const t = raw.toLowerCase().trim();
+  if (!t) return;
+
+  if (t.includes("appelle") || t.includes("appeler")) {
+    const n = (t.match(/\d+/g) || []).join("");
+    if (n.length >= 6) { say("J’appelle le " + n + "."); act("tel:" + n); }
+    else say("Dis-moi le numéro à appeler.");
+    return;
+  }
+  for (const k of ["cherche", "recherche", "google"]) {
+    if (t.includes(k)) {
+      const q = t.split(k).pop().trim();
+      if (!q) say("Que dois-je chercher ?");
+      else { say("Je cherche " + q + "."); act("https://www.google.com/search?q=" + encodeURIComponent(q)); }
+      return;
+    }
+  }
+  if (t.includes("ouvre") || t.includes("ouvrir") || t.includes("lance")) {
+    for (const k in apps) {
+      if (t.includes(k)) { say("J’ouvre " + k + "."); act(apps[k]); return; }
+    }
+    say("Je ne connais pas cette application.");
+    return;
+  }
+  if (t.includes("heure")) {
+    say("Il est " + new Date().toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"}) + ".");
+    return;
+  }
+  if (t.includes("date") || t.includes("quel jour")) {
+    say("Nous sommes le " + new Date().toLocaleDateString("fr-FR", {weekday: "long", day: "numeric", month: "long", year: "numeric"}) + ".");
+    return;
+  }
+  if (t.includes("bonjour") || t.includes("salut") || t.includes("hello")) {
+    say("Bonjour. Je suis Phantom Noir. Que puis-je faire pour toi ?");
+    return;
+  }
+  say("Je n’ai pas compris : « " + raw + " ».");
+}
+
+function toggle() {
+  if (!SR) { say("Ce navigateur ne gère pas la voix. Utilise Chrome sur Android, ou écris ta commande."); return; }
+  if (listening) { rec.stop(); return; }
+  try { speechSynthesis.cancel(); } catch (e) {}
+  rec = new SR(); rec.lang = "fr-FR"; rec.interimResults = true; rec.continuous = false;
+  rec.onstart = () => { listening = true; ui(); };
+  rec.onend = () => { listening = false; ui(); };
+  rec.onerror = e => {
+    listening = false; ui();
+    if (e.error === "not-allowed") say("Autorise le micro dans ton navigateur.");
+  };
+  rec.onresult = e => {
+    let t = "", fin = false;
+    for (const r of e.results) { t += r[0].transcript; if (r.isFinal) fin = true; }
+    heard.textContent = "« " + t + " »";
+    if (fin) { add("me", t); handle(t); }
+  };
+  rec.start();
+}
+
+mic.onclick = toggle;
+function sendTxt() {
+  const v = $("#txt").value.trim(); if (!v) return;
+  $("#txt").value = ""; add("me", v); handle(v);
+}
+$("#send").onclick = sendTxt;
+$("#txt").addEventListener("keydown", e => { if (e.key === "Enter") sendTxt(); });
+
+// Version application (PWA)
+let dp = null;
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault(); dp = e; $("#install").style.display = "block";
+});
+$("#install").onclick = async () => {
+  if (!dp) return; dp.prompt(); await dp.userChoice; dp = null; $("#install").style.display = "none";
+};
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {}); } catch (e) {}
+
+add("pn", "Phantom Noir en ligne. Appuie sur le micro et parle.");
+</script>
+</body>
+</html>
